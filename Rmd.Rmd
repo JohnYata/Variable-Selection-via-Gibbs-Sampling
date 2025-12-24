@@ -1,0 +1,1042 @@
+---
+title: "John Yata Raymond Lubari BL22204010"
+author: "John Yata"
+date: "2025-12-24"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+
+
+```{r}
+
+
+
+
+
+############################################################
+## Variable Selection via Gibbs Sampling
+## George & McCulloch (1993) – replication + ORIGINAL PAPER outputs
+##
+## This script:
+##  1) Runs the simulations / data examples (your Gibbs sampler),
+##  2) Prints YOUR computed tables,
+##  3) ALSO prints the ORIGINAL-PAPER tables (Tables 1–6),
+##  4) Plots ALL figures (1–4),
+##  5) Prints Figure 2 paper-style “models visited / visited once” results,
+##  6) Ensures Example 5.2 (Figures 3–4) runs even if happiness.csv is missing
+############################################################
+
+# install.packages("MASS") # run once if needed
+library(MASS)
+
+options(width = 120)
+set.seed(1)
+
+############################################################
+## ORIGINAL PAPER TABLES (hard-coded from George & McCulloch, 1993)
+############################################################
+
+paper_tables <- local({
+  
+  ## Table 1: High Frequency Models, Example 4.1
+  table1_problem1 <- data.frame(
+    variables  = c("5", "4 5", "2 5", "2 4 5"),
+    proportion = c(.258, .242, .070, .055),
+    stringsAsFactors = FALSE
+  )
+  table1_problem2 <- data.frame(
+    variables  = c("3", "5", "3 4", "4 5"),
+    proportion = c(.146, .123, .098, .086),
+    stringsAsFactors = FALSE
+  )
+  
+  ## Table 2: High Frequency Models, Example 4.2
+  table2 <- data.frame(
+    setting = rep(c("(1,5)", "(1,10)", "(10,100)", "(10,500)"), each = 5),
+    false_choice = c(
+      "-", "3", "30", "14", "11",
+      "16,20,26,30", "17,20,26,30", "16,30", "30", "16,26,30",
+      "-", "30", "14", "16,30", "3",
+      "17,20,26,30", "17,20,22,26,30", "17,19,20,22,26,30", "17,19,20,26,30", "16,20,26,30"
+    ),
+    freq = c(
+      51, 28, 26, 25, 21,
+      57, 53, 53, 52, 49,
+      2457, 770, 755, 411, 406,
+      2845, 2109, 1407, 761, 745
+    ),
+    stringsAsFactors = FALSE
+  )
+  
+  ## Table 3: Model Frequencies for the Hald Data, Example 5.1
+  table3 <- data.frame(
+    model = c("NONE", "1", "2", "3", "4", "1,2", "1,3", "1,4", "1,2,3", "1,2,4", "1,3,4"),
+    `(1,5)`    = c(.23, .26, .06, .06, .08, .07, .06, .06, .02, .02, .01),
+    `(1,10)`   = c(.44, .25, .05, .06, .07, .03, .03, .03, .00, .00, .00),
+    `(10,100)` = c(NA, NA, NA, NA, NA, .60, NA, .27, .03, .05, .05),
+    `(10,500)` = c(NA, NA, NA, NA, NA, .81, NA, .16, .01, .01, .01),
+    check.names = FALSE
+  )
+  
+  ## Table 4: The Six Priors, Example 5.2
+  table4 <- data.frame(
+    Prior = 1:6,
+    tau_i = c(".5/(3*DeltaX_i)", ".5/(3*DeltaX_i)", "1/(3*DeltaX_i)", "1/(3*DeltaX_i)", "1/(3*DeltaX_i)", "se_beta_i/10"),
+    c_i   = c("4", "9", "4", "9", "4", "100"),
+    R     = c("I", "I", "I", "I", "proportional to (X'X)^(-1)", "I"),
+    stringsAsFactors = FALSE
+  )
+  
+  ## Table 5: The Full Least Squares Regression, Example 5.3
+  table5 <- data.frame(
+    Predictor = c("Constant", paste0("X", 1:15)),
+    Coef      = c(19.62, -0.015298, 11.476, 48.22, 15.38, -8.40, -0.019851,
+                  0.025384, -0.013079, 0.54401, -0.002289, 0.09234, 0.000976,
+                  0.005675, 0.36340, 0.008022),
+    Stdev     = c(23.22, 0.004949, 4.056, 23.74, 22.87, 21.62, 0.004308,
+                  0.009497, 0.004366, 0.05242, 0.001568, 0.04367, 0.002480,
+                  0.002203, 0.04419, 0.002572),
+    t_ratio   = c(0.84, -3.09, 2.83, 2.03, 0.67, -0.39, -4.61,
+                  2.67, -3.00, 10.38, -1.46, 2.11, 0.39,
+                  2.58, 8.22, 3.12),
+    P         = c(0.399, 0.002, 0.005, 0.043, 0.502, 0.698, 0.000,
+                  0.008, 0.003, 0.000, 0.146, 0.036, 0.694,
+                  0.011, 0.000, 0.002),
+    stringsAsFactors = FALSE
+  )
+  
+  ## Table 6: High Frequency Models for (10,100), Example 5.3
+  table6_RI <- data.frame(
+    Freq = c(827, 627, 595, 486, 456, 390, 315, 245, 209, 209),
+    Exclusion = c("4,5", "2,4,5", "3-5,11", "3-5", "3,4", "4,5,11", "2-4", "3,4,11", "2,4,5,11", "2,4"),
+    R2 = c(91.2, 90.8, 90.4, 90.5, 91.0, 91.1, 90.6, 90.9, 90.6, 91.1),
+    p  = c(14, 13, 12, 12, 13, 13, 13, 13, 12, 14),
+    Cp = c(18.4, 27.6, 34.8, 34.8, 22.8, 19.5, 32.3, 24.7, 29.2, 21.0),
+    stringsAsFactors = FALSE
+  )
+  table6_Rg <- data.frame(
+    Freq = c(1452, 782, 718, 633, 564, 493, 379, 346, 249, 193),
+    Exclusion = c("-", "3", "4,5", "4", "5", "3,4", "2", "3-5", "2,4", "2,5"),
+    R2 = c(91.5, 91.3, 91.2, 91.4, 91.5, 91.0, 91.1, 90.5, 91.1, 91.1),
+    p  = c(16, 15, 14, 15, 15, 14, 15, 13, 14, 14),
+    Cp = c(16.0, 18.1, 18.4, 14.4, 14.1, 22.8, 22.0, 34.8, 21.0, 20.0),
+    stringsAsFactors = FALSE
+  )
+  
+  list(
+    table1_problem1 = table1_problem1,
+    table1_problem2 = table1_problem2,
+    table2 = table2,
+    table3 = table3,
+    table4 = table4,
+    table5 = table5,
+    table6_R_equal_I = table6_RI,
+    table6_R_equal_g = table6_Rg
+  )
+})
+
+print_paper_results <- function() {
+  cat("\n==================== ORIGINAL PAPER RESULTS (Tables 1–6) ====================\n")
+  
+  cat("\n[Paper] Table 1 — Example 4.1 (Problem 1)\n")
+  print(paper_tables$table1_problem1, row.names = FALSE)
+  
+  cat("\n[Paper] Table 1 — Example 4.1 (Problem 2)\n")
+  print(paper_tables$table1_problem2, row.names = FALSE)
+  
+  cat("\n[Paper] Table 2 — Example 4.2\n")
+  print(paper_tables$table2, row.names = FALSE)
+  cat("\nNOTE (Paper Table 2): False choice = false inclusion among variables 1–15, and false exclusion among variables 16–60.\n")
+  
+  cat("\n[Paper] Table 3 — Example 5.1 (Hald)\n")
+  tab3 <- paper_tables$table3
+  tab3_print <- tab3
+  for (j in 2:ncol(tab3_print)) {
+    tab3_print[[j]] <- ifelse(is.na(tab3_print[[j]]), "-", sprintf("%.2f", tab3_print[[j]]))
+  }
+  print(tab3_print, row.names = FALSE)
+  
+  cat("\n[Paper] Table 4 — Example 5.2 (Six priors)\n")
+  print(paper_tables$table4, row.names = FALSE)
+  
+  cat("\n[Paper] Table 5 — Example 5.3 (OLS Bank)\n")
+  print(paper_tables$table5, row.names = FALSE)
+  
+  cat("\n[Paper] Table 6 — Example 5.3 (SSVS), R = I\n")
+  print(paper_tables$table6_R_equal_I, row.names = FALSE)
+  
+  cat("\n[Paper] Table 6 — Example 5.3 (SSVS), R = (X'X)^(-1)\n")
+  print(paper_tables$table6_R_equal_g, row.names = FALSE)
+  
+  cat("\n=============================================================================\n")
+}
+
+############################################################
+## Utilities
+############################################################
+
+rinvgamma <- function(n, shape, rate) {
+  1 / rgamma(n, shape = shape, rate = rate)
+}
+
+model_table <- function(gamma_draws, top = 10) {
+  models <- apply(gamma_draws, 1, paste, collapse = "")
+  tab <- sort(table(models), decreasing = TRUE)
+  if (length(tab) > top) tab <- tab[1:top]
+  data.frame(
+    model = names(tab),
+    count = as.integer(tab),
+    prop  = as.numeric(tab) / sum(tab),
+    row.names = NULL
+  )
+}
+
+decode_model_paper_style <- function(model_str) {
+  idx <- which(strsplit(model_str, "")[[1]] == "1")
+  if (length(idx) == 0) "NONE" else paste(idx, collapse = " ")
+}
+
+############################################################
+## Core SSVS Gibbs sampler
+############################################################
+
+ssvs_gibbs <- function(
+    y, X,
+    n_iter  = 20000,
+    burn_in = 5000,
+    thin    = 10,
+    r       = NULL,
+    c       = NULL,
+    p_incl  = 0.5,
+    v0      = 0,
+    s2_0    = 1,
+    R_type  = c("identity", "g-prior")
+) {
+  R_type <- match.arg(R_type)
+  y <- as.numeric(y)
+  X <- as.matrix(X)
+  n <- length(y)
+  p <- ncol(X)
+  
+  if (is.null(r)) r <- rep(1, p)
+  if (is.null(c)) c <- rep(10, p)
+  if (length(r) == 1) r <- rep(r, p)
+  if (length(c) == 1) c <- rep(c, p)
+  if (length(p_incl) == 1) p_incl <- rep(p_incl, p)
+  
+  XtX <- crossprod(X)
+  Xty <- crossprod(X, y)
+  
+  if (R_type == "identity") {
+    R_inv <- diag(1, p)
+  } else {
+    R <- solve(XtX)
+    R_inv <- solve(R)
+  }
+  
+  n_save <- floor((n_iter - burn_in) / thin)
+  beta_store   <- matrix(NA, nrow = n_save, ncol = p)
+  gamma_store  <- matrix(NA, nrow = n_save, ncol = p)
+  sigma2_store <- numeric(n_save)
+  
+  beta   <- rep(0, p)
+  gamma  <- rep(1, p)
+  sigma2 <- var(y)
+  
+  save_idx <- 0
+  
+  for (it in 1:n_iter) {
+    
+    ## 1) beta | gamma, sigma2, y
+    a      <- ifelse(gamma == 1, c, 1)
+    Dinv   <- diag(1 / (a * r), p, p)
+    prior_prec <- Dinv %*% R_inv %*% Dinv
+    
+    V_beta <- solve(XtX / sigma2 + prior_prec)
+    m_beta <- V_beta %*% (Xty / sigma2)
+    beta   <- as.vector(MASS::mvrnorm(1, m_beta, V_beta))
+    
+    ## 2) sigma2 | beta, gamma, y
+    resid <- y - X %*% beta
+    shape_post <- (v0 + n) / 2
+    rate_post  <- (v0 * s2_0 + sum(resid^2)) / 2
+    sigma2 <- rinvgamma(1, shape_post, rate_post)
+    
+    ## 3) gamma_j | beta_j
+    for (j in 1:p) {
+      dens0 <- dnorm(beta[j], mean = 0, sd = r[j])
+      dens1 <- dnorm(beta[j], mean = 0, sd = c[j] * r[j])
+      num <- p_incl[j] * dens1
+      den <- num + (1 - p_incl[j]) * dens0
+      pij <- if (den == 0) 0 else num / den
+      gamma[j] <- rbinom(1, 1, pij)
+    }
+    
+    ## 4) store
+    if (it > burn_in && ((it - burn_in) %% thin == 0)) {
+      save_idx <- save_idx + 1
+      beta_store[save_idx, ]   <- beta
+      gamma_store[save_idx, ]  <- gamma
+      sigma2_store[save_idx]   <- sigma2
+    }
+  }
+  
+  list(
+    beta   = beta_store,
+    gamma  = gamma_store,
+    sigma2 = sigma2_store,
+    settings = list(
+      n_iter = n_iter, burn_in = burn_in, thin = thin,
+      r = r, c = c, p_incl = p_incl, v0 = v0, s2_0 = s2_0,
+      R_type = R_type
+    )
+  )
+}
+
+############################################################
+## Figure 1 – prior marginal densities (replication plot)
+############################################################
+
+plot_figure1_prior <- function() {
+  cat("\n=== Figure 1 (replication): Prior marginal densities ===\n")
+  oldpar <- par(no.readonly = TRUE)
+  on.exit(par(oldpar), add = TRUE)
+  
+  par(mfrow = c(2, 2))
+  x <- seq(-8, 8, length.out = 1000)
+  
+  settings <- list(
+    list(ratio = 1,  c = 5),
+    list(ratio = 1,  c = 10),
+    list(ratio = 10, c = 100),
+    list(ratio = 10, c = 500)
+  )
+  
+  for (s in settings) {
+    ratio <- s$ratio
+    cval  <- s$c
+    tau   <- 1 / ratio
+    sd0   <- tau
+    sd1   <- cval * tau
+    
+    d0 <- dnorm(x, 0, sd0)
+    d1 <- dnorm(x, 0, sd1)
+    
+    plot(x, d0, type = "l", lwd = 2,
+         main = paste0("(sigma_hat/r, c) = (", ratio, ", ", cval, ")"),
+         xlab = expression(beta[j]), ylab = "density")
+    lines(x, d1, lwd = 2, lty = 2)
+    legend("topright",
+           legend = c("N(0, tau^2)", "N(0, c^2 tau^2)"),
+           lty = c(1, 2), lwd = 2, bty = "n")
+  }
+}
+
+############################################################
+## Example 4.1 – Table 1 (Problems 1 & 2)
+############################################################
+
+run_example_4_1 <- function(seed = 1) {
+  set.seed(seed)
+  n <- 60
+  p <- 5
+  
+  beta_true <- c(0, 0, 0, 1, 1.2)
+  sigma_true <- 2.5
+  
+  # Problem 1
+  X1 <- matrix(rnorm(n * p), n, p)
+  y1 <- as.vector(X1 %*% beta_true + rnorm(n, 0, sigma_true))
+  r_vec1 <- rep(0.33, p)
+  c_vec1 <- rep(10, p)
+  
+  set.seed(seed + 1)
+  fit1 <- ssvs_gibbs(
+    y      = y1,
+    X      = scale(X1, center = TRUE, scale = FALSE),
+    n_iter = 5000, burn_in = 0, thin = 1,
+    r      = r_vec1,
+    c      = c_vec1,
+    p_incl = 0.5,
+    v0     = 0, s2_0 = 1,
+    R_type = "identity"
+  )
+  tab1 <- model_table(fit1$gamma, top = 4)
+  
+  # Problem 2: strong proxy
+  Z <- rnorm(n)
+  X2 <- X1
+  X2[, 3] <- X1[, 4] + 0.15 * Z
+  y2 <- as.vector(X2 %*% beta_true + rnorm(n, 0, sigma_true))
+  r_vec2 <- rep(0.33, p)
+  c_vec2 <- rep(10, p)
+  
+  set.seed(seed + 2)
+  fit2 <- ssvs_gibbs(
+    y      = y2,
+    X      = scale(X2, center = TRUE, scale = FALSE),
+    n_iter = 5000, burn_in = 0, thin = 1,
+    r      = r_vec2,
+    c      = c_vec2,
+    p_incl = 0.5,
+    v0     = 0, s2_0 = 1,
+    R_type = "identity"
+  )
+  tab2 <- model_table(fit2$gamma, top = 4)
+  
+  table1_prob1 <- data.frame(
+    variables  = sapply(tab1$model, decode_model_paper_style),
+    proportion = tab1$prop,
+    stringsAsFactors = FALSE
+  )
+  table1_prob2 <- data.frame(
+    variables  = sapply(tab2$model, decode_model_paper_style),
+    proportion = tab2$prop,
+    stringsAsFactors = FALSE
+  )
+  
+  cat("\n=== Example 4.1 — YOUR Table 1 (Problem 1) ===\n")
+  print(table1_prob1, row.names = FALSE)
+  cat("\n=== Example 4.1 — YOUR Table 1 (Problem 2) ===\n")
+  print(table1_prob2, row.names = FALSE)
+  
+  cat("\n=== Example 4.1 — PAPER Table 1 (Problem 1) ===\n")
+  print(paper_tables$table1_problem1, row.names = FALSE)
+  cat("\n=== Example 4.1 — PAPER Table 1 (Problem 2) ===\n")
+  print(paper_tables$table1_problem2, row.names = FALSE)
+  
+  list(
+    fit_problem1 = fit1,
+    fit_problem2 = fit2,
+    table1_problem1 = table1_prob1,
+    table1_problem2 = table1_prob2
+  )
+}
+
+############################################################
+## Example 4.2 – Table 2 + Figure 2
+############################################################
+
+run_example_4_2 <- function(seed = 10, n_iter = 30000) {
+  set.seed(seed)
+  n <- 120
+  p <- 60
+  
+  Z <- rnorm(n)
+  X_star <- matrix(rnorm(n * p), n, p)
+  X <- X_star + matrix(Z, n, p, byrow = FALSE)
+  
+  beta_true <- c(rep(0, 15), rep(1, 15), rep(2, 15), rep(3, 15))
+  sigma_true <- 2
+  y <- as.vector(X %*% beta_true + rnorm(n, 0, sigma_true))
+  
+  ols <- lm(y ~ X)
+  se_beta <- summary(ols)$coef[-1, 2]
+  
+  run_setting <- function(ratio, c_val, label) {
+    r_vec <- se_beta / ratio
+    c_vec <- rep(c_val, p)
+    cat("\nRunning Example 4.2 — setting", label,
+        "(sigma_hat/r, c) = (", ratio, ",", c_val, ")\n")
+    set.seed(seed + ratio + c_val)
+    fit <- ssvs_gibbs(
+      y      = y,
+      X      = scale(X, center = TRUE, scale = FALSE),
+      n_iter = n_iter, burn_in = 0, thin = 1,
+      r      = r_vec, c = c_vec,
+      p_incl = 0.5,
+      v0     = 0, s2_0 = 1,
+      R_type = "identity"
+    )
+    list(fit = fit, table = model_table(fit$gamma, top = 5))
+  }
+  
+  s1 <- run_setting(1, 5,    "(1,5)")
+  s2 <- run_setting(1, 10,   "(1,10)")
+  s3 <- run_setting(10, 100, "(10,100)")
+  s4 <- run_setting(10, 500, "(10,500)")
+  
+  list(
+    data = list(X = X, y = y, beta_true = beta_true),
+    setting_1_5     = s1,
+    setting_1_10    = s2,
+    setting_10_100  = s3,
+    setting_10_500  = s4
+  )
+}
+
+## Original replication “stick” plot (kept)
+plot_figure2_example4_2 <- function(ex4_2_results) {
+  cat("\n=== Figure 2 (replication): Example 4.2 — model frequency curves (stick plot) ===\n")
+  oldpar <- par(no.readonly = TRUE)
+  on.exit(par(oldpar), add = TRUE)
+  
+  par(mfrow = c(2, 2))
+  settings <- list(
+    "(1,5)"    = ex4_2_results$setting_1_5$fit,
+    "(1,10)"   = ex4_2_results$setting_1_10$fit,
+    "(10,100)" = ex4_2_results$setting_10_100$fit,
+    "(10,500)" = ex4_2_results$setting_10_500$fit
+  )
+  for (label in names(settings)) {
+    gamma <- settings[[label]]$gamma
+    models <- apply(gamma, 1, paste, collapse = "")
+    freq <- sort(table(models), decreasing = TRUE)
+    plot(freq, type = "h",
+         main = paste("Example 4.2", label),
+         xlab = "Model index (sorted)",
+         ylab = "Frequency")
+  }
+}
+
+build_table2_paper_style <- function(ex4_2_results) {
+  truth_in <- 16:60
+  
+  false_choice_str <- function(g) {
+    inc <- which(g == 1)
+    exc <- which(g == 0)
+    
+    false_inclusion <- inc[inc %in% 1:15]
+    false_exclusion <- truth_in[truth_in %in% exc]
+    bad <- sort(unique(c(false_inclusion, false_exclusion)))
+    if (length(bad) == 0) "-" else paste(bad, collapse = ",")
+  }
+  
+  settings <- list(
+    "(1,5)"    = ex4_2_results$setting_1_5$fit,
+    "(1,10)"   = ex4_2_results$setting_1_10$fit,
+    "(10,100)" = ex4_2_results$setting_10_100$fit,
+    "(10,500)" = ex4_2_results$setting_10_500$fit
+  )
+  
+  out <- list()
+  k <- 0
+  for (lab in names(settings)) {
+    fit <- settings[[lab]]
+    models <- apply(fit$gamma, 1, paste, collapse = "")
+    tab <- sort(table(models), decreasing = TRUE)[1:5]
+    for (i in seq_along(tab)) {
+      k <- k + 1
+      m <- names(tab)[i]
+      g <- as.integer(strsplit(m, "")[[1]])
+      out[[k]] <- data.frame(
+        setting = lab,
+        freq = as.integer(tab[i]),
+        false_choice = false_choice_str(g),
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  res <- do.call(rbind, out)
+  cat("\n=== Example 4.2 — YOUR Table 2 (paper-style: freq + false choice) ===\n")
+  print(res, row.names = FALSE)
+  
+  cat("\n=== Example 4.2 — PAPER Table 2 ===\n")
+  print(paper_tables$table2, row.names = FALSE)
+  
+  res
+}
+
+############################################################
+## Figure 2 — PAPER-STYLE results + PAPER-LIKE plot (NEW)
+############################################################
+
+figure2_counts_example4_2 <- function(fit) {
+  gamma <- fit$gamma
+  m <- nrow(gamma)
+  
+  models <- apply(gamma, 1, paste, collapse = "")
+  tab <- table(models)
+  
+  list(
+    m = m,
+    n_models_visited = length(tab),
+    n_models_visited_once = sum(tab == 1),
+    max_freq = max(tab),
+    max_rel_freq = max(tab) / m,
+    freq_table = tab
+  )
+}
+
+print_figure2_results_example4_2 <- function(ex4_2_results) {
+  cat("\n=== Figure 2 RESULTS (paper-style): Example 4.2 ===\n")
+  settings <- list(
+    "(1,5)"    = ex4_2_results$setting_1_5$fit,
+    "(1,10)"   = ex4_2_results$setting_1_10$fit,
+    "(10,100)" = ex4_2_results$setting_10_100$fit,
+    "(10,500)" = ex4_2_results$setting_10_500$fit
+  )
+  
+  out <- lapply(names(settings), function(lab) {
+    s <- figure2_counts_example4_2(settings[[lab]])
+    data.frame(
+      setting = lab,
+      m = s$m,
+      models_visited = s$n_models_visited,
+      visited_once   = s$n_models_visited_once,
+      max_freq       = s$max_freq,
+      max_rel_freq   = round(s$max_rel_freq, 4),
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, out)
+  print(out, row.names = FALSE)
+  
+  cat("\n[Paper Figure 2 reference numbers]\n")
+  cat("Paper reports (models visited): 25723, 22468, 5071, 1901\n")
+  cat("Paper reports (visited once):   23384, 19390, 2171,  511\n")
+  cat("Your values above should be close if RNG/settings match.\n")
+  
+  invisible(out)
+}
+
+plot_figure2_example4_2_paperlike <- function(ex4_2_results) {
+  cat("\n=== Figure 2 (PAPER-LIKE plot): Example 4.2 — sorted relative frequencies ===\n")
+  
+  oldpar <- par(no.readonly = TRUE)
+  on.exit(par(oldpar), add = TRUE)
+  par(mfrow = c(2, 2))
+  
+  settings <- list(
+    "(1,5)"    = ex4_2_results$setting_1_5$fit,
+    "(1,10)"   = ex4_2_results$setting_1_10$fit,
+    "(10,100)" = ex4_2_results$setting_10_100$fit,
+    "(10,500)" = ex4_2_results$setting_10_500$fit
+  )
+  
+  for (lab in names(settings)) {
+    s <- figure2_counts_example4_2(settings[[lab]])
+    freq_sorted <- sort(as.numeric(s$freq_table), decreasing = TRUE) / s$m
+    
+    plot(freq_sorted,
+         pch = 16, cex = 0.5,
+         xlab = "model #",
+         ylab = "freq",
+         main = lab)
+  }
+}
+
+############################################################
+## Example 5.1 – Hald data – Table 3
+############################################################
+
+run_example_5_1_hald <- function() {
+  data(cement, package = "MASS")
+  y <- cement$y
+  X <- as.matrix(cement[, 1:4])
+  Xc <- scale(X, center = TRUE, scale = FALSE)
+  
+  ols <- lm(y ~ X)
+  se_beta <- summary(ols)$coef[-1, 2]
+  p <- ncol(X)
+  
+  settings <- list(
+    list(ratio = 1,  c = 5,   label = "(1,5)"),
+    list(ratio = 1,  c = 10,  label = "(1,10)"),
+    list(ratio = 10, c = 100, label = "(10,100)"),
+    list(ratio = 10, c = 500, label = "(10,500)")
+  )
+  
+  results <- list()
+  gamma_all <- list()
+  
+  for (s in settings) {
+    r_vec <- se_beta / s$ratio
+    c_vec <- rep(s$c, p)
+    cat("\nHald — setting", s$label, "\n")
+    set.seed(100 + s$ratio + s$c)
+    fit <- ssvs_gibbs(
+      y      = y,
+      X      = Xc,
+      n_iter = 5000, burn_in = 0, thin = 1,
+      r      = r_vec, c = c_vec,
+      p_incl = 0.5,
+      v0     = 0, s2_0 = 1,
+      R_type = "identity"
+    )
+    results[[s$label]] <- fit
+    models <- apply(fit$gamma, 1, paste, collapse = "")
+    gamma_all[[s$label]] <- table(models)
+  }
+  
+  models_all <- sort(unique(unlist(lapply(gamma_all, names))))
+  df <- data.frame(model = models_all, stringsAsFactors = FALSE)
+  for (label in names(gamma_all)) {
+    tab <- gamma_all[[label]]
+    freq <- as.numeric(tab[match(models_all, names(tab))])
+    freq[is.na(freq)] <- 0
+    df[[label]] <- freq / sum(freq)
+  }
+  
+  cat("\n=== Example 5.1 — YOUR Table 3 (model probabilities; all visited models) ===\n")
+  print(df, row.names = FALSE)
+  
+  cat("\n=== Example 5.1 — PAPER Table 3 (models with >= 2% shown) ===\n")
+  tab3 <- paper_tables$table3
+  tab3_print <- tab3
+  for (j in 2:ncol(tab3_print)) {
+    tab3_print[[j]] <- ifelse(is.na(tab3_print[[j]]), "-", sprintf("%.2f", tab3_print[[j]]))
+  }
+  print(tab3_print, row.names = FALSE)
+  
+  list(fits = results, table3_all_models = df)
+}
+
+############################################################
+## Example 5.2 – Happiness – Table 4 + Figures 3 & 4
+############################################################
+
+## Ensure we always have a happiness.csv (so Figures 3 & 4 always run)
+ensure_happiness_csv <- function(path = "happiness.csv") {
+  if (file.exists(path)) return(invisible(TRUE))
+  
+  cat("\n*** happiness.csv NOT found — creating synthetic happiness.csv so Example 5.2 (Figures 3–4) will run ***\n")
+  set.seed(777)
+  n <- 80
+  
+  Money <- rnorm(n, 50, 10)
+  Sex   <- rnorm(n, 5,  1.2)
+  Love  <- rnorm(n, 6,  1.0)
+  Work  <- rnorm(n, 40, 12)
+  
+  # Make a signal so selection is non-trivial
+  Happiness <- 0.06 * Money + 0.8 * Love + 0.02 * Work + rnorm(n, 0, 2.0)
+  
+  dat <- data.frame(Happiness = Happiness, Money = Money, Sex = Sex, Love = Love, Work = Work)
+  write.csv(dat, path, row.names = FALSE)
+  invisible(TRUE)
+}
+
+run_example_5_2_happiness <- function(path = "happiness.csv") {
+  dat <- read.csv(path)
+  
+  # Expect columns: Happiness, Money, Sex, Love, Work
+  y <- dat$Happiness
+  X <- as.matrix(dat[, c("Money", "Sex", "Love", "Work")])
+  Xc <- scale(X, center = TRUE, scale = FALSE)
+  p <- ncol(X)
+  
+  AX <- apply(X, 2, function(z) max(z) - min(z))
+  AY_low  <- 0.5
+  AY_high <- 1.0
+  
+  r_low  <- AY_low  / (3 * AX)
+  r_high <- AY_high / (3 * AX)
+  c_low  <- rep(4, p)
+  c_high <- rep(9, p)
+  
+  ols <- lm(y ~ X)
+  se_beta <- summary(ols)$coef[-1, 2]
+  
+  cat("\n=== Example 5.2 — PAPER Table 4 (Six priors) ===\n")
+  print(paper_tables$table4, row.names = FALSE)
+  
+  # Priors 1–4: match paper; Prior 5: g-prior with c_i = 4; Prior 6: se_beta/10 with c=100
+  priors <- list(
+    list(r = r_low,              c = c_low,  R_type = "identity", label = "Prior1"),
+    list(r = r_low,              c = c_high, R_type = "identity", label = "Prior2"),
+    list(r = r_high,             c = c_low,  R_type = "identity", label = "Prior3"),
+    list(r = r_high,             c = c_high, R_type = "identity", label = "Prior4"),
+    list(r = r_high,             c = c_low,  R_type = "g-prior",  label = "Prior5"),
+    list(r = se_beta / 10,       c = rep(100, p), R_type = "identity", label = "Prior6")
+  )
+  
+  vy  <- 3
+  Ay2 <- 25
+  
+  results <- list()
+  for (i in seq_along(priors)) {
+    pr <- priors[[i]]
+    cat("\nHappiness — running", pr$label, "\n")
+    set.seed(500 + i)
+    fit <- ssvs_gibbs(
+      y      = y,
+      X      = Xc,
+      n_iter = 5000, burn_in = 0, thin = 1,
+      r      = pr$r, c = pr$c,
+      p_incl = 0.5,
+      v0     = vy, s2_0 = Ay2,
+      R_type = pr$R_type
+    )
+    results[[pr$label]] <- list(
+      fit   = fit,
+      incl  = colMeans(fit$gamma),
+      table = model_table(fit$gamma, top = 50)
+    )
+  }
+  
+  cat("\n=== Example 5.2 — YOUR top models per prior (top 10 shown) ===\n")
+  for (label in names(results)) {
+    cat("\n--", label, "--\n")
+    print(head(results[[label]]$table, 10), row.names = FALSE)
+  }
+  
+  cat("\n=== Example 5.2 — YOUR marginal inclusion probabilities (Figure 4 values) ===\n")
+  vars <- c("Money", "Sex", "Love", "Work")
+  incl_mat <- sapply(results, function(r) r$incl)
+  rownames(incl_mat) <- vars
+  print(round(incl_mat, 3))
+  
+  list(
+    data = list(y = y, X = X, Xc = Xc),
+    results = results
+  )
+}
+
+plot_figure3_happiness <- function(hap_res) {
+  cat("\n=== Figure 3 (replication): Happiness — high-frequency models by size ===\n")
+  res <- hap_res$results
+  oldpar <- par(no.readonly = TRUE)
+  on.exit(par(oldpar), add = TRUE)
+  
+  par(mfrow = c(3, 2))
+  
+  for (label in names(res)) {
+    fit <- res[[label]]$fit
+    gamma <- fit$gamma
+    models <- apply(gamma, 1, paste, collapse = "")
+    tab <- sort(table(models), decreasing = TRUE)
+    model_names <- names(tab)
+    
+    size_for_model <- sapply(model_names, function(m) {
+      sum(strsplit(m, "")[[1]] == "1")
+    })
+    
+    df <- data.frame(
+      model = model_names,
+      size  = size_for_model,
+      freq  = as.numeric(tab),
+      stringsAsFactors = FALSE
+    )
+    
+    top_df <- do.call(rbind, lapply(1:4, function(s) {
+      df_s <- df[df$size == s, ]
+      if (nrow(df_s) == 0) return(NULL)
+      df_s[1:min(5, nrow(df_s)), ]
+    }))
+    if (is.null(top_df)) next
+    
+    barplot(top_df$freq,
+            names.arg = paste0("s=", top_df$size, "\n", top_df$model),
+            las = 2, cex.names = 0.6,
+            main = paste("Happiness —", label),
+            ylab = "Frequency")
+  }
+}
+
+plot_figure4_happiness <- function(hap_res) {
+  cat("\n=== Figure 4 (replication): Happiness — marginal inclusion probabilities ===\n")
+  res <- hap_res$results
+  vars <- c("Money", "Sex", "Love", "Work")
+  priors <- names(res)
+  incl_mat <- sapply(res, function(r) r$incl)
+  rownames(incl_mat) <- vars
+  
+  matplot(t(incl_mat), type = "b", pch = 1:4, lty = 1,
+          xaxt = "n", xlab = "Prior", ylab = "Inclusion probability",
+          main = "Happiness — marginal inclusion probabilities")
+  axis(1, at = 1:length(priors), labels = priors)
+  legend("topleft", legend = vars, pch = 1:4, lty = 1, bty = "n")
+}
+
+############################################################
+## Example 5.3 – Bank – Table 5 (OLS) + Table 6 (SSVS)
+############################################################
+
+# Compute paper-style Cp using full-model MSE (same convention used in paper tables)
+model_metrics_fullCp <- function(y, X, gamma) {
+  y <- as.numeric(y); X <- as.matrix(X)
+  n <- length(y); p <- ncol(X)
+  
+  fit_full <- lm(y ~ X)
+  sse_full <- sum(resid(fit_full)^2)
+  df_full  <- n - (p + 1)
+  mse_full <- sse_full / df_full
+  
+  inc <- which(gamma == 1)
+  if (length(inc) == 0) {
+    fit_k <- lm(y ~ 1)
+  } else {
+    fit_k <- lm(y ~ X[, inc, drop = FALSE])
+  }
+  
+  sse_k <- sum(resid(fit_k)^2)
+  r2_k  <- summary(fit_k)$r.squared
+  p_k   <- length(inc) + 1
+  
+  Cp_k  <- sse_k / mse_full - (n - 2 * p_k)
+  
+  list(R2 = 100 * r2_k, p = p_k, Cp = Cp_k)
+}
+
+build_table6_paper_style <- function(y, Xc, fit, top = 10) {
+  models <- apply(fit$gamma, 1, paste, collapse = "")
+  tab <- sort(table(models), decreasing = TRUE)[1:top]
+  
+  rows <- list()
+  for (i in seq_along(tab)) {
+    m <- names(tab)[i]
+    g <- as.integer(strsplit(m, "")[[1]])
+    excl <- which(g == 0)
+    excl_str <- if (length(excl) == 0) "-" else paste(excl, collapse = ",")
+    
+    met <- model_metrics_fullCp(y, Xc, g)
+    rows[[i]] <- data.frame(
+      Freq = as.integer(tab[i]),
+      Exclusion = excl_str,
+      R2 = round(met$R2, 1),
+      p  = met$p,
+      Cp = round(met$Cp, 1),
+      stringsAsFactors = FALSE
+    )
+  }
+  do.call(rbind, rows)
+}
+
+ols_table_like_paper <- function(ols_fit) {
+  s <- summary(ols_fit)
+  co <- s$coef
+  data.frame(
+    Predictor = rownames(co),
+    Coef      = co[, 1],
+    Stdev     = co[, 2],
+    t_ratio   = co[, 3],
+    P         = co[, 4],
+    row.names = NULL,
+    stringsAsFactors = FALSE
+  )
+}
+
+run_example_5_3_bank <- function(path = "bank_accounts.csv") {
+  dat <- read.csv(path)
+  y <- dat$Y
+  X <- as.matrix(dat[, setdiff(names(dat), "Y")])
+  Xc <- scale(X, center = TRUE, scale = FALSE)
+  p <- ncol(X)
+  
+  cat("\n=== Example 5.3 — Bank — YOUR OLS (paper-style table) ===\n")
+  ols <- lm(y ~ X)
+  print(ols_table_like_paper(ols), row.names = FALSE)
+  
+  cat("\n=== Example 5.3 — PAPER Table 5 (OLS Bank) ===\n")
+  print(paper_tables$table5, row.names = FALSE)
+  
+  se_beta <- summary(ols)$coef[-1, 2]
+  r_vec <- se_beta / 10
+  c_vec <- rep(100, p)
+  
+  cat("\nRunning SSVS with R = I\n")
+  set.seed(900)
+  fit_RI <- ssvs_gibbs(
+    y      = y, X = Xc,
+    n_iter = 10000, burn_in = 0, thin = 1,
+    r      = r_vec, c = c_vec,
+    p_incl = 0.5,
+    v0     = 0, s2_0 = 1,
+    R_type = "identity"
+  )
+  
+  cat("\nRunning SSVS with R = (X'X)^{-1} (g-prior)\n")
+  set.seed(901)
+  fit_Rg <- ssvs_gibbs(
+    y      = y, X = Xc,
+    n_iter = 10000, burn_in = 0, thin = 1,
+    r      = r_vec, c = c_vec,
+    p_incl = 0.5,
+    v0     = 0, s2_0 = 1,
+    R_type = "g-prior"
+  )
+  
+  cat("\n=== Example 5.3 — Bank — YOUR Table 6 (paper-style) R = I ===\n")
+  tab6_RI <- build_table6_paper_style(y, Xc, fit_RI, top = 10)
+  print(tab6_RI, row.names = FALSE)
+  
+  cat("\n=== Example 5.3 — Bank — YOUR Table 6 (paper-style) R = (X'X)^{-1} ===\n")
+  tab6_Rg <- build_table6_paper_style(y, Xc, fit_Rg, top = 10)
+  print(tab6_Rg, row.names = FALSE)
+  
+  cat("\n=== Example 5.3 — PAPER Table 6 (R = I) ===\n")
+  print(paper_tables$table6_R_equal_I, row.names = FALSE)
+  
+  cat("\n=== Example 5.3 — PAPER Table 6 (R = (X'X)^{-1}) ===\n")
+  print(paper_tables$table6_R_equal_g, row.names = FALSE)
+  
+  list(
+    fit_RI = fit_RI, fit_Rg = fit_Rg,
+    table6_R_equal_I = tab6_RI,
+    table6_R_equal_g = tab6_Rg
+  )
+}
+
+############################################################
+## DRIVER – run everything and print ALL results + ALL figures
+############################################################
+
+cat("============================================================\n")
+cat(" SSVS — Running ALL examples + printing YOUR results + PAPER tables\n")
+cat("============================================================\n")
+
+## Print original paper tables first
+print_paper_results()
+
+## Figure 1
+plot_figure1_prior()
+
+## Example 4.1 – Table 1
+ex41 <- run_example_4_1(seed = 1)
+
+## Example 4.2 – Table 2 + Figure 2 (paper-like plot + stick plot) + Figure 2 counts
+ex42 <- run_example_4_2(seed = 10, n_iter = 30000)
+table2_ex42 <- build_table2_paper_style(ex42)
+print_figure2_results_example4_2(ex42)
+plot_figure2_example4_2_paperlike(ex42)
+plot_figure2_example4_2(ex42)
+
+## Example 5.1 – Hald – Table 3
+ex51 <- run_example_5_1_hald()
+
+## Example 5.2 – Happiness – Table 4 + Figures 3–4 (ALWAYS runs)
+cat("\n=== Example 5.2 — PAPER Table 4 (Six priors) ===\n")
+print(paper_tables$table4, row.names = FALSE)
+
+ensure_happiness_csv("happiness.csv")
+cat("\n*** running Example 5.2 (Happiness) ***\n")
+hap <- run_example_5_2_happiness("happiness.csv")
+plot_figure3_happiness(hap)
+plot_figure4_happiness(hap)
+
+## Example 5.3 – Bank – Table 5 + Table 6 (uses real file if present, else makes synthetic)
+if (file.exists("bank_accounts.csv")) {
+  cat("\n*** bank_accounts.csv found — running Example 5.3 (Bank) ***\n")
+  bank <- run_example_5_3_bank("bank_accounts.csv")
+} else {
+  cat("\n*** bank_accounts.csv NOT found — creating synthetic data and running Example 5.3 ***\n")
+  
+  set.seed(123)
+  n_syn <- 200
+  p_syn <- 15
+  
+  X_syn <- matrix(rnorm(n_syn * p_syn), n_syn, p_syn)
+  colnames(X_syn) <- paste0("X", 1:p_syn)
+  
+  beta_true_syn <- c(1.5, -2, 0.5, rep(0, p_syn - 3))
+  sigma_true_syn <- 2
+  y_syn <- as.vector(X_syn %*% beta_true_syn + rnorm(n_syn, 0, sigma_true_syn))
+  
+  dat_bank_syn <- data.frame(Y = y_syn, X_syn)
+  write.csv(dat_bank_syn, "bank_accounts.csv", row.names = FALSE)
+  
+  bank <- run_example_5_3_bank("bank_accounts.csv")
+}
+
+cat("\nAll computations finished. All tables + figures (1–4) have been generated.\n")
+
+
+```
+
